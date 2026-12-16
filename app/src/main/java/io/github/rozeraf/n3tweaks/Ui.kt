@@ -1,5 +1,7 @@
 package io.github.rozeraf.n3tweaks
 
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +46,19 @@ import kotlinx.coroutines.withContext
 fun Busy(pad: PaddingValues) = Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
     CircularProgressIndicator()
 }
+
+@Composable
+fun Failed(pad: PaddingValues, out: Sh.Out) = Page(pad) {
+    item {
+        BigCard(
+            "Не удалось прочитать данные",
+            "Проверь, что Shizuku работает, и нажми «Обновить» вверху.\n${out.text.trim().take(200)}".trim(),
+        )
+    }
+}
+
+fun toastFailed(ctx: Context, what: String, out: Sh.Out) =
+    Toast.makeText(ctx, "$what: не получилось. ${out.text.trim().take(100)}".trim(), Toast.LENGTH_LONG).show()
 
 @Composable
 fun Page(pad: PaddingValues, content: LazyListScope.() -> Unit) = LazyColumn(

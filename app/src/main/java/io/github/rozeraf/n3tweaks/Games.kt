@@ -52,7 +52,8 @@ class Games(private val ctx: Context) {
         val games = apps.map { it.packageName }.toSet()
         if (verify && games.isNotEmpty()) {
             val out = Sh.run(games.joinToString("\n") { "cmd game list-configs $it" })
-            if (out.ok) save(apps, parseGames(out.text, FPS))
+            if (!out.ok) return false
+            save(apps, parseGames(out.text, FPS))
         }
         val want = games.filter { isWanted(it) }.toSet()
         val done = apps.filter { isApplied(it) }.map { it.packageName }.toSet()

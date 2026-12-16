@@ -10,7 +10,6 @@ data class SettingTweak(
     val table: String,
     val key: String,
     val saving: String,
-    val default: String,
 )
 
 val BATTERY_TWEAKS = listOf(
@@ -18,39 +17,45 @@ val BATTERY_TWEAKS = listOf(
         "Экран 60 Гц",
         "Самая заметная экономия из этих трёх, но плавность пропадёт везде, и в играх тоже.",
         // the firmware ignores peak_refresh_rate and follows its own mode: 0 auto, 1 high, 2 standard
-        "global", "display_refresh_rate_mode", "2", "1",
+        "global", "display_refresh_rate_mode", "2",
     ),
     SettingTweak(
         "Без Always-on Display",
         "Часы и уведомления на выключенном экране показываться не будут.",
-        "secure", "doze_always_on", "0", "1",
+        "secure", "doze_always_on", "0",
     ),
     SettingTweak(
         "Без отладки по Wi-Fi",
         "Пока она включена, Wi-Fi разбирает лишний трафик и при выключенном экране. Отладка по USB останется.",
-        "global", "adb_wifi_enabled", "0", "1",
+        "global", "adb_wifi_enabled", "0",
     ),
 )
 
 class Settings(ctx: Context) {
     private val prefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
+    /** Empty when the settings could not be read. */
     suspend fun read(): Map<String, Boolean> {
         val out = Sh.run(BATTERY_TWEAKS.joinToString("\n") { "settings get ${it.table} ${it.key}" })
         val values = out.text.trim().lines()
+        if (!out.ok || values.size != BATTERY_TWEAKS.size) return emptyMap()
         return BATTERY_TWEAKS.mapIndexed { i, t -> t.key to same(values.getOrNull(i), t.saving) }.toMap()
     }
 
-    suspend fun set(t: SettingTweak, on: Boolean) {
+    /** False when the saving value was there before the app: there is nothing to go back to. */
+    fun canUndo(t: SettingTweak) = prefs.contains(t.key)
+
+    suspend fun set(t: SettingTweak, on: Boolean): Sh.Out {
         if (on) {
             val old = Sh.run("settings get ${t.table} ${t.key}")
-            if (!old.ok) return
+            if (!old.ok) return old
             if (!same(old.text, t.saving)) prefs.edit { putString(t.key, old.text.trim()) }
-            Sh.run("settings put ${t.table} ${t.key} ${t.saving}")
-        } else {
-            val old = prefs.getString(t.key, null) ?: t.default
-            Sh.run(if (old == "null") "settings delete ${t.table} ${t.key}" else "settings put ${t.table} ${t.key} $old")
+            return Sh.run("settings put ${t.table} ${t.key} ${t.saving}")
         }
+        val old = prefs.getString(t.key, null) ?: return Sh.Out(-1, "прежнее значение неизвестно")
+        val out = Sh.run(if (old == "null") "settings delete ${t.table} ${t.key}" else "settings put ${t.table} ${t.key} $old")
+        if (out.ok) prefs.edit { remove(t.key) }
+        return out
     }
 
     private fun same(a: String?, b: String) = a != null && a.trim().toDoubleOrNull() == b.toDoubleOrNull()

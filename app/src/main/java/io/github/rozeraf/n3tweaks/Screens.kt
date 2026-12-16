@@ -6,6 +6,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -87,10 +88,14 @@ fun BatteryScreen(pad: PaddingValues, refresh: Int) {
     val scope = rememberCoroutineScope()
     val settings = remember { Settings(ctx) }
     var ui by remember { mutableStateOf<BatteryUi?>(null) }
+    var failed by remember { mutableStateOf<Sh.Out?>(null) }
     var busy by remember { mutableStateOf(false) }
     var open by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(refresh) {
-        val stats = parseBattery(Sh.run(BATTERY_CMD).text)
+        val out = Sh.run(BATTERY_CMD)
+        val stats = parseBattery(out.text)
+        failed = out.takeIf { !it.ok || stats.capacity <= 0 }
+        if (failed != null) return@LaunchedEffect
         val tweaks = settings.read()
         ui = withContext(Dispatchers.IO) {
             val apps = stats.uids.filter { it.mAh >= stats.capacity * 0.0005 }.take(20).map {
@@ -101,6 +106,7 @@ fun BatteryScreen(pad: PaddingValues, refresh: Int) {
             BatteryUi(stats, apps, locks, tweaks)
         }
     }
+    failed?.let { return Failed(pad, it) }
     val u = ui ?: return Busy(pad)
     val s = u.stats
     Page(pad) {
@@ -121,10 +127,17 @@ fun BatteryScreen(pad: PaddingValues, refresh: Int) {
         item {
             Group {
                 BATTERY_TWEAKS.forEach { t ->
-                    SwitchRow(t.title, t.desc, u.tweaks[t.key] == true, !busy) { on ->
+                    val on = u.tweaks[t.key]
+                    val fixed = on == true && !settings.canUndo(t)
+                    val note = when {
+                        on == null -> "Не удалось прочитать настройку."
+                        fixed -> "Уже настроено в системе. Вернуть можно там же."
+                        else -> t.desc
+                    }
+                    SwitchRow(t.title, note, on == true, !busy && on != null && !fixed) { want ->
                         scope.launch {
                             busy = true
-                            settings.set(t, on)
+                            settings.set(t, want).let { if (!it.ok) toastFailed(ctx, t.title, it) }
                             ui = u.copy(tweaks = settings.read())
                             busy = false
                         }
@@ -177,10 +190,14 @@ private data class MemoryUi(val mem: Memory, val apps: List<MemApp>)
 fun MemoryScreen(pad: PaddingValues, refresh: Int) {
     val ctx = LocalContext.current
     var ui by remember { mutableStateOf<MemoryUi?>(null) }
+    var failed by remember { mutableStateOf<Sh.Out?>(null) }
     var open by remember { mutableStateOf<String?>(null) }
     var reload by remember { mutableStateOf(0) }
     LaunchedEffect(refresh, reload) {
-        val mem = parseMemory(Sh.run(MEMORY_CMD).text)
+        val out = Sh.run(MEMORY_CMD)
+        val mem = parseMemory(out.text)
+        failed = out.takeIf { !it.ok || mem.totalKb == 0L || mem.procs.isEmpty() }
+        if (failed != null) return@LaunchedEffect
         ui = withContext(Dispatchers.IO) {
             val apps = mem.procs.groupBy { it.name.substringBefore(':') }.map { (name, procs) ->
                 val info = appInfo(ctx, name)
@@ -190,6 +207,7 @@ fun MemoryScreen(pad: PaddingValues, refresh: Int) {
             MemoryUi(mem, apps.sortedByDescending { it.kb })
         }
     }
+    failed?.let { return Failed(pad, it) }
     val u = ui ?: return Busy(pad)
     val used = u.mem.totalKb - u.mem.availableKb
     Page(pad) {
@@ -241,7 +259,7 @@ private fun AppSheet(pkg: String, onClose: (changed: Boolean) -> Unit) {
     val info = remember(pkg) { appInfo(ctx, pkg) } ?: return
     var limited by remember(pkg) { mutableStateOf<Boolean?>(null) }
     val op = "RUN_ANY_IN_BACKGROUND"
-    suspend fun read() = Sh.run("cmd appops get $pkg $op").text.contains("ignore")
+    suspend fun read() = Sh.run("cmd appops get $pkg $op").let { if (it.ok) "ignore" in it.text else null }
     LaunchedEffect(pkg) { limited = read() }
     ModalBottomSheet(onDismissRequest = { onClose(false) }) {
         Column(
@@ -260,11 +278,17 @@ private fun AppSheet(pkg: String, onClose: (changed: Boolean) -> Unit) {
                 ) { on ->
                     scope.launch {
                         limited = null
-                        Sh.run("cmd appops set $pkg $op ${if (on) "ignore" else "allow"}")
+                        val out = Sh.run("cmd appops set $pkg $op ${if (on) "ignore" else "allow"}")
+                        if (!out.ok) toastFailed(ctx, "Ограничение фона", out)
                         limited = read()
                     }
                 }
-                Button(onClick = { scope.launch { Sh.run("am force-stop $pkg"); onClose(true) } }) { Text("Остановить сейчас") }
+                Button(onClick = {
+                    scope.launch {
+                        val out = Sh.run("am force-stop $pkg")
+                        if (out.ok) onClose(true) else toastFailed(ctx, "Остановка", out)
+                    }
+                }) { Text("Остановить сейчас") }
                 Text(
                     "Несохранённое в приложении пропадёт. До следующего открытия оно не будет присылать уведомления, а VPN отключится.",
                     style = MaterialTheme.typography.bodySmall,
@@ -290,10 +314,11 @@ fun GamesScreen(pad: PaddingValues, refresh: Int) {
     var rows by remember { mutableStateOf<List<GameRow>?>(null) }
     var busy by remember { mutableStateOf(true) }
     var script by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
 
     suspend fun apply(verify: Boolean = false) {
         busy = true
-        games.sync(verify)
+        failed = !games.sync(verify)
         rows = withContext(Dispatchers.IO) {
             games.installed().map { GameRow(it.packageName, label(ctx, it), games.isWanted(it.packageName), games.isApplied(it)) }
                 .sortedBy { it.name.lowercase() }
@@ -316,6 +341,9 @@ fun GamesScreen(pad: PaddingValues, refresh: Int) {
                     scope.launch { apply() }
                 }
             }
+        }
+        if (failed) {
+            item { BigCard("Не всё получилось", "Состояние игр может быть неточным. Проверь, что Shizuku работает, и нажми «Обновить» вверху.") }
         }
         if (script) {
             item { Group { Row("Ещё работает fps120.sh", "Он снова включит 120 FPS при установке любого приложения. Убери его из автозапуска Termux.") } }
@@ -345,9 +373,13 @@ fun SystemScreen(pad: PaddingValues, refresh: Int) {
     val scope = rememberCoroutineScope()
     var ui by remember { mutableStateOf<SystemUi?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf<Sh.Out?>(null) }
 
     suspend fun load() {
-        val dex = parseDexopt(Sh.run("dumpsys package dexopt").text)
+        val out = Sh.run("dumpsys package dexopt")
+        val dex = parseDexopt(out.text)
+        failed = out.takeIf { !it.ok || dex.isEmpty() }
+        if (failed != null) return
         ui = withContext(Dispatchers.IO) {
             val apps = ctx.packageManager.getInstalledApplications(0).filter { !it.isSystem && it.packageName in dex }
                 .map { DexRow(it.packageName, label(ctx, it), dex.getValue(it.packageName)) }
@@ -357,17 +389,19 @@ fun SystemScreen(pad: PaddingValues, refresh: Int) {
         }
     }
 
-    fun act(title: String, vararg cmds: String) {
+    // one command per action: it runs to the end even if the tab is closed
+    fun act(title: String, cmd: String, after: () -> Unit = {}) {
         scope.launch {
             busy = title
-            cmds.forEach { Sh.run(it) }
+            val out = Sh.run(cmd)
             load()
             busy = null
+            if (out.ok && "Failure" !in out.text) after() else toastFailed(ctx, title, out)
         }
     }
     LaunchedEffect(refresh) { load() }
+    failed?.let { return Failed(pad, it) }
     val u = ui ?: return Busy(pad)
-    val slow = u.apps.filter { it.filter == "verify" }
     Page(pad) {
         busy?.let { item { BigCard(it, "Не закрывай приложение.") } }
         header("Лишние приложения", "Отключаются, но не удаляются: вернуть можно тем же переключателем.")
@@ -378,43 +412,32 @@ fun SystemScreen(pad: PaddingValues, refresh: Int) {
                     if (here.isEmpty()) return@forEach
                     SwitchRow(j.title, j.desc, here.any { u.disabled[it] == false }, busy == null) { on ->
                         val verb = if (on) "enable" else "disable-user"
-                        act(j.title, *here.map { "pm $verb --user 0 $it" }.toTypedArray())
+                        act(j.title, here.joinToString(" && ") { "pm $verb --user 0 $it" })
                     }
                 }
             }
         }
-        header("Компиляция", "Без неё код при запуске разбирается на ходу. После обновления приложения её нужно повторить.")
-        if (slow.isNotEmpty()) {
-            item {
-                Button(
-                    modifier = Modifier.padding(bottom = 8.dp),
-                    enabled = busy == null,
-                    onClick = {
-                        scope.launch {
-                            slow.forEachIndexed { i, a ->
-                                busy = "Компиляция ${i + 1} из ${slow.size}: ${a.name}"
-                                Sh.run("cmd package compile -m speed -f ${a.pkg}")
-                            }
-                            load()
-                            busy = null
-                        }
-                    },
-                ) { Text("Скомпилировать все: ${slow.size}") }
-            }
-        }
+        header("Компиляция", "Android сам компилирует приложения по профилю использования, пока телефон на зарядке. Здесь можно не ждать.")
         rows(u.apps) { a ->
             val note = when (a.filter) {
                 "verify" -> "не скомпилировано"
                 "speed-profile" -> "по профилю использования"
-                "speed" -> "полностью"
+                "speed" -> "полностью, запуск может быть медленнее, чем по профилю"
                 else -> a.filter
             }
-            Row(a.name, note, icon = a.pkg, trailing = {
-                val target = if (a.filter == "speed") "verify" else "speed"
-                TextButton(
-                    enabled = busy == null,
-                    onClick = { act(a.name, "cmd package compile -m $target -f ${a.pkg}") },
-                ) { Text(if (target == "speed") "Ускорить" else "Сбросить") }
+            Row(a.name, note, icon = a.pkg, trailing = if (a.filter == "speed-profile") null else {
+                {
+                    TextButton(
+                        enabled = busy == null,
+                        onClick = {
+                            act(a.name, "cmd package compile -m speed-profile -f ${a.pkg}") {
+                                if (ui?.apps?.any { it.pkg == a.pkg && it.filter == "verify" } == true) {
+                                    Toast.makeText(ctx, "${a.name}: профиля ещё нет, попользуйся приложением", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                        },
+                    ) { Text(if (a.filter == "speed") "По профилю" else "Ускорить") }
+                }
             })
         }
     }
