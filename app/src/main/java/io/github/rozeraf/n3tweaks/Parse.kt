@@ -30,6 +30,7 @@ const val BATTERY_CMD = "dumpsys batterystats --charged | grep -E " +
 
 private val DURATION = Regex("(\\d+)(ms|d|h|m|s)")
 private val UID_LINE = Regex("^ +UID (\\S+): ([\\d.]+)(.*)$")
+private val FOREGROUND = Regex(" fg: ([\\d.]+)")
 private val LOCK_LINE = Regex("^  Wake lock (\\S+) (.+?): ((?:\\d+(?:ms|d|h|m|s) ?)+)\\(")
 
 fun parseDuration(s: String): Long = DURATION.findAll(s).sumOf {
@@ -54,7 +55,7 @@ fun parseBattery(text: String): BatteryStats {
     val uids = lines.mapNotNull { line ->
         val m = UID_LINE.find(line) ?: return@mapNotNull null
         val uid = parseUid(m.groupValues[1]) ?: return@mapNotNull null
-        val foreground = Regex(" fg: ([\\d.]+)").find(m.groupValues[3])?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
+        val foreground = FOREGROUND.find(m.groupValues[3])?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0
         val total = m.groupValues[2].toDoubleOrNull() ?: return@mapNotNull null
         UidPower(uid, total, (total - foreground).coerceAtLeast(0.0))
     }
@@ -118,13 +119,17 @@ fun parseMemory(text: String): Memory {
     return Memory(mem("MemTotal"), mem("MemAvailable"), ZRAM_LINE.find(pss)?.let { kb(it.groupValues[1]) } ?: 0, procs)
 }
 
+// compiled once: a Regex holds native memory, and the dump has thousands of lines
+private val DEX_PKG = Regex("^ *\\[([\\w.]+)]$")
+private val DEX_STATUS = Regex("\\[status=([\\w-]+)]")
+
 /** Package → compiler filter of its main APK (the first status line of each package). */
 fun parseDexopt(text: String): Map<String, String> {
     val out = LinkedHashMap<String, String>()
     var pkg: String? = null
     for (line in text.lines()) {
-        Regex("^ *\\[([\\w.]+)]$").find(line)?.let { pkg = it.groupValues[1] }
-        val status = Regex("\\[status=([\\w-]+)]").find(line)?.groupValues?.get(1) ?: continue
+        DEX_PKG.find(line)?.let { pkg = it.groupValues[1] }
+        val status = DEX_STATUS.find(line)?.groupValues?.get(1) ?: continue
         pkg?.let { out.putIfAbsent(it, status) }
     }
     return out

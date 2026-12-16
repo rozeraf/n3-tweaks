@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -20,6 +22,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,9 +51,20 @@ fun Page(pad: PaddingValues, content: LazyListScope.() -> Unit) = LazyColumn(
         start = 16.dp, end = 16.dp,
         top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 16.dp,
     ),
-    verticalArrangement = Arrangement.spacedBy(8.dp),
     content = content,
 )
+
+/** A card whose rows are created only when they scroll into view. */
+fun <T> LazyListScope.rows(list: List<T>, row: @Composable (T) -> Unit) = itemsIndexed(list) { i, it ->
+    val top = if (i == 0) 12.dp else 0.dp
+    val last = i == list.lastIndex
+    val bottom = if (last) 12.dp else 0.dp
+    Surface(
+        Modifier.padding(bottom = if (last) 8.dp else 0.dp),
+        RoundedCornerShape(top, top, bottom, bottom),
+        MaterialTheme.colorScheme.surfaceContainer,
+    ) { row(it) }
+}
 
 fun LazyListScope.header(text: String, note: String? = null) = item {
     Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
@@ -63,12 +77,14 @@ fun LazyListScope.header(text: String, note: String? = null) = item {
 
 @Composable
 fun Group(content: @Composable ColumnScope.() -> Unit) = Card(
+    Modifier.padding(bottom = 8.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     content = content,
 )
 
 @Composable
 fun BigCard(title: String, text: String, share: Float? = null) = Card(
+    Modifier.padding(bottom = 8.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
 ) {
     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

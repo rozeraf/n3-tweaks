@@ -34,16 +34,31 @@ class Games(private val ctx: Context) {
     fun setWanted(pkg: String, on: Boolean) =
         prefs.edit { putStringSet("off", if (on) stored("off") - pkg else stored("off") + pkg) }
 
-    fun isApplied(pkg: String) = pkg in stored("done")
+    // keyed by the install path: after a reinstall the mode is gone, and so is the old path
+    fun isApplied(app: ApplicationInfo) = app.sourceDir in stored("done")
 
     fun installed(): List<ApplicationInfo> = ctx.packageManager.getInstalledApplications(0)
         .filter { it.category == ApplicationInfo.CATEGORY_GAME }
 
-    /** Brings the phone to the wanted state. Does not touch Shizuku when there is nothing to do. */
-    suspend fun sync(): Boolean = lock.withLock {
-        val games = installed().map { it.packageName }.toSet()
+    private fun save(games: List<ApplicationInfo>, done: Set<String>) =
+        prefs.edit { putStringSet("done", games.filter { it.packageName in done }.map { it.sourceDir }.toSet()) }
+
+    private fun liveIn(text: String) = text.lines().filter { "Fps:$FPS" in it }
+        .mapNotNull { Regex("Name:([\\w.]+)").find(it)?.groupValues?.get(1) }.toSet()
+
+    /**
+     * Brings the phone to the wanted state. Does not touch Shizuku when there is nothing to do;
+     * [verify] first reads the real state, which something else may have changed.
+     */
+    suspend fun sync(verify: Boolean = false): Boolean = lock.withLock {
+        val apps = installed()
+        val games = apps.map { it.packageName }.toSet()
+        if (verify && games.isNotEmpty()) {
+            val out = Sh.run(games.joinToString("\n") { "cmd game list-configs $it" })
+            if (out.ok) save(apps, liveIn(out.text))
+        }
         val want = games.filter { isWanted(it) }.toSet()
-        val done = stored("done") intersect games
+        val done = apps.filter { isApplied(it) }.map { it.packageName }.toSet()
         val add = want - done
         val remove = done - want
         if (add.isNotEmpty() || remove.isNotEmpty()) {
@@ -53,12 +68,11 @@ class Games(private val ctx: Context) {
                     remove.map { "cmd game reset $it >/dev/null" } +
                     (add + remove).map { "cmd game list-configs $it" }).joinToString("\n"),
             )
-            val live = out.text.lines().filter { "Fps:$FPS" in it }
-                .mapNotNull { Regex("Name:([\\w.]+)").find(it)?.groupValues?.get(1) }.toSet()
-            prefs.edit { putStringSet("done", (done - add - remove) + live) }
+            val live = liveIn(out.text)
+            save(apps, (done - add - remove) + live)
             return (live intersect add) == add && (live intersect remove).isEmpty()
         }
-        prefs.edit { putStringSet("done", done) }
+        save(apps, done)
         true
     }
 

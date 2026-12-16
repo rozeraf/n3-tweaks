@@ -17,7 +17,8 @@ val BATTERY_TWEAKS = listOf(
     SettingTweak(
         "Экран 60 Гц",
         "Самая заметная экономия из этих трёх, но плавность пропадёт везде, и в играх тоже.",
-        "system", "peak_refresh_rate", "60.0", "120.1",
+        // the firmware ignores peak_refresh_rate and follows its own mode: 0 auto, 1 high, 2 standard
+        "global", "display_refresh_rate_mode", "2", "1",
     ),
     SettingTweak(
         "Без Always-on Display",

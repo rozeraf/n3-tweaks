@@ -7,6 +7,7 @@ All privileged work is shell commands run through Shizuku (`Sh.run`); the app mu
 - `Games.kt`: 120 fps = `cmd game set --fps 120 <pkg>`, undo = `cmd game reset <pkg>`. New games are found by a periodic JobScheduler job
   (15 min, persisted) on purpose: no resident process. It does not touch Shizuku when nothing changed.
 - `Tweaks.kt`: battery settings (old value is saved and restored) and the list of packages that are safe to disable.
+  The refresh rate follows `global display_refresh_rate_mode` (0 auto, 1 high, 2 standard); writing `peak_refresh_rate` does nothing on this firmware.
 - No "free RAM" button: the Memory tab shows states and acts on one app at a time. System apps cannot be stopped from the app.
 - Judge a game's FPS only while the user plays: idle menus render 60.
 - The version lives in `gradle.properties` (`appVersion`).

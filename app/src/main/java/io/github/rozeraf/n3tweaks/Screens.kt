@@ -131,19 +131,14 @@ fun BatteryScreen(pad: PaddingValues, refresh: Int) {
             }
         }
         header("Кто тратит", "Оценка Android в мА·ч, вместе с работой на зарядке. «Фон» — всё, что потрачено не на экране.")
-        item {
-            Group {
-                if (s.screen > 0) Row("Экран", "подсветка и вывод картинки", fmt(s.screen))
-                u.apps.forEach { a ->
-                    Row(
-                        a.name,
-                        if (a.pkg != null) "фон ${fmt(a.background)}" else null,
-                        fmt(a.mAh),
-                        a.pkg,
-                        a.pkg?.let { p -> { open = p } },
-                    )
-                }
-            }
+        rows(listOf(PowerRow(null, "Экран", s.screen, 0.0)).filter { it.mAh > 0 } + u.apps) { a ->
+            Row(
+                a.name,
+                if (a.pkg != null) "фон ${fmt(a.background)}" else null,
+                fmt(a.mAh),
+                a.pkg,
+                a.pkg?.let { p -> { open = p } },
+            )
         }
         if (u.locks.isNotEmpty()) {
             header("Кто не давал телефону уснуть", "Само по себе это не всегда много заряда: смотри на расход с выключенным экраном.")
@@ -215,20 +210,19 @@ fun MemoryScreen(pad: PaddingValues, refresh: Int) {
                 ProcState.SYSTEM -> "Службы Android и прошивки, трогать нельзя."
             }
             header("${state.title}: ${mb(list.sumOf { it.kb })}", note)
-            item {
-                Group {
-                    val shown = list.filter { it.kb >= 10_240 }
-                    shown.forEach { a ->
-                        Row(
-                            a.name,
-                            if (a.count > 1) "процессов: ${a.count}" else null,
-                            mb(a.kb),
-                            a.pkg,
-                            a.pkg?.let { p -> { open = p } },
-                        )
-                    }
-                    val rest = list - shown.toSet()
-                    if (rest.isNotEmpty()) Row("Остальные: ${rest.size}", "каждое меньше 10 МБ", mb(rest.sumOf { it.kb }))
+            val (shown, rest) = list.partition { it.kb >= 10_240 }
+            // null is the last row, the sum of the small ones
+            rows(if (rest.isEmpty()) shown else shown + null) { a ->
+                if (a == null) {
+                    Row("Остальные: ${rest.size}", "каждое меньше 10 МБ", mb(rest.sumOf { it.kb }))
+                } else {
+                    Row(
+                        a.name,
+                        if (a.count > 1) "процессов: ${a.count}" else null,
+                        mb(a.kb),
+                        a.pkg,
+                        a.pkg?.let { p -> { open = p } },
+                    )
                 }
             }
         }
@@ -295,17 +289,17 @@ fun GamesScreen(pad: PaddingValues, refresh: Int) {
     var busy by remember { mutableStateOf(true) }
     var script by remember { mutableStateOf(false) }
 
-    suspend fun apply() {
+    suspend fun apply(verify: Boolean = false) {
         busy = true
-        games.sync()
+        games.sync(verify)
         rows = withContext(Dispatchers.IO) {
-            games.installed().map { GameRow(it.packageName, label(ctx, it), games.isWanted(it.packageName), games.isApplied(it.packageName)) }
+            games.installed().map { GameRow(it.packageName, label(ctx, it), games.isWanted(it.packageName), games.isApplied(it)) }
                 .sortedBy { it.name.lowercase() }
         }
         busy = false
     }
     LaunchedEffect(refresh) {
-        apply()
+        apply(verify = true)
         // the bracket keeps pgrep from finding the shell that runs it
         script = Sh.run("pgrep -f 'fps120[.]sh'").ok
     }
@@ -325,19 +319,15 @@ fun GamesScreen(pad: PaddingValues, refresh: Int) {
             item { Group { Row("Ещё работает fps120.sh", "Он снова включит 120 FPS при установке любого приложения. Убери его из автозапуска Termux.") } }
         }
         header("Игры: ${list.size}", "Снимает лимит прошивки в 60 FPS. Если игра сама держит 60, твик это не изменит.")
-        item {
-            Group {
-                list.forEach { g ->
-                    val note = when {
-                        g.want && !g.applied -> "не применилось"
-                        g.applied -> "лимит снят"
-                        else -> "стандартный режим"
-                    }
-                    SwitchRow(g.name, note, g.want, all && !busy, g.pkg) { on ->
-                        games.setWanted(g.pkg, on)
-                        scope.launch { apply() }
-                    }
-                }
+        rows(list) { g ->
+            val note = when {
+                g.want && !g.applied -> "не применилось"
+                g.applied -> "лимит снят"
+                else -> "стандартный режим"
+            }
+            SwitchRow(g.name, note, g.want, all && !busy, g.pkg) { on ->
+                games.setWanted(g.pkg, on)
+                scope.launch { apply() }
             }
         }
     }
@@ -395,6 +385,7 @@ fun SystemScreen(pad: PaddingValues, refresh: Int) {
         if (slow.isNotEmpty()) {
             item {
                 Button(
+                    modifier = Modifier.padding(bottom = 8.dp),
                     enabled = busy == null,
                     onClick = {
                         scope.launch {
@@ -409,24 +400,20 @@ fun SystemScreen(pad: PaddingValues, refresh: Int) {
                 ) { Text("Скомпилировать все: ${slow.size}") }
             }
         }
-        item {
-            Group {
-                u.apps.forEach { a ->
-                    val note = when (a.filter) {
-                        "verify" -> "не скомпилировано"
-                        "speed-profile" -> "по профилю использования"
-                        "speed" -> "полностью"
-                        else -> a.filter
-                    }
-                    Row(a.name, note, icon = a.pkg, trailing = {
-                        val target = if (a.filter == "speed") "verify" else "speed"
-                        TextButton(
-                            enabled = busy == null,
-                            onClick = { act(a.name, "cmd package compile -m $target -f ${a.pkg}") },
-                        ) { Text(if (target == "speed") "Ускорить" else "Сбросить") }
-                    })
-                }
+        rows(u.apps) { a ->
+            val note = when (a.filter) {
+                "verify" -> "не скомпилировано"
+                "speed-profile" -> "по профилю использования"
+                "speed" -> "полностью"
+                else -> a.filter
             }
+            Row(a.name, note, icon = a.pkg, trailing = {
+                val target = if (a.filter == "speed") "verify" else "speed"
+                TextButton(
+                    enabled = busy == null,
+                    onClick = { act(a.name, "cmd package compile -m $target -f ${a.pkg}") },
+                ) { Text(if (target == "speed") "Ускорить" else "Сбросить") }
+            })
         }
     }
 }
