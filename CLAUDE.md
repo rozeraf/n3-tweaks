@@ -10,7 +10,8 @@ All privileged work is shell commands run through Shizuku (`Sh.run`); the app mu
   The refresh rate follows `global display_refresh_rate_mode` (0 auto, 1 high, 2 standard); writing `peak_refresh_rate` does nothing on this firmware.
 - No "free RAM" button: the Memory tab shows states and acts on one app at a time. System apps cannot be stopped from the app.
 - Judge a game's FPS only while the user plays: idle menus render 60.
-- The version lives in `gradle.properties` (`appVersion`).
+- SemVer, the version lives in `gradle.properties` (`appVersion`). Note user-visible changes under `[Unreleased]` in `CHANGELOG.md`.
+- A pushed tag `vX.Y.Z` makes the GitHub release (`.github/workflows/release.yml`); the tag must match `appVersion`. Tag only when the user asks.
 
 ## Scripts
 - `scripts/build.sh` — run unit tests, build `out/n3-tweaks.apk`
