@@ -1,0 +1,52 @@
+# Pushing a tag vX.Y.Z tests, builds and publishes the release.
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Check that the tag is SemVer, matches appVersion and has release notes
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]
+          grep -qxF "appVersion=$version" gradle.properties
+          awk -v v="## [$version]" 'index($0, v) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+
+      # without the same key Android refuses to install an update over the old version
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          [[ -n $KEYSTORE ]] || { echo "::error::secret KEYSTORE_BASE64 is not set"; exit 1; }
+          mkdir -p ~/.android
+          base64 -d <<< "$KEYSTORE" > ~/.android/debug.keystore
+
+      - run: scripts/build.sh
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          cd out
+          mv n3-tweaks.apk "n3-tweaks-$version.apk"
+          sha256sum ./*.apk > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" ./*.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "N3 Tweaks $version" --notes-file ../notes.md
