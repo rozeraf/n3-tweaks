@@ -35,6 +35,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 private fun fmt(v: Double) = String.format(Locale.getDefault(), if (v < 10) "%.1f" else "%.0f", v)
+// share of a full battery; the raw number when the capacity is unknown
+private fun pct(mAh: Double, capacity: Double) = if (capacity > 0) "${fmt(mAh / capacity * 100)}%" else "${fmt(mAh)} мА·ч"
 private fun mb(kb: Long) = if (kb >= 1_000_000) "${fmt(kb / 1_048_576.0)} ГБ" else "${kb / 1024} МБ"
 private fun time(ms: Long): String {
     val min = ms / 60_000
@@ -91,7 +93,7 @@ fun BatteryScreen(pad: PaddingValues, refresh: Int) {
         val stats = parseBattery(Sh.run(BATTERY_CMD).text)
         val tweaks = settings.read()
         ui = withContext(Dispatchers.IO) {
-            val apps = stats.uids.filter { it.mAh >= 0.5 }.take(20).map {
+            val apps = stats.uids.filter { it.mAh >= stats.capacity * 0.0005 }.take(20).map {
                 val (pkg, name) = uidName(ctx, it.uid)
                 PowerRow(pkg, name, it.mAh, it.background)
             }
@@ -104,10 +106,10 @@ fun BatteryScreen(pad: PaddingValues, refresh: Int) {
     Page(pad) {
         item {
             BigCard(
-                "Потрачено ${fmt(s.screenOnDrain + s.screenOffDrain)} мА·ч",
-                "С последней зарядки, из ${fmt(s.capacity)}.\n" +
-                    "Экран включён ${time(s.screenOnMs)}: ${fmt(s.screenOnDrain)} мА·ч${rate(s.onPerHour)}\n" +
-                    "Экран выключен ${time(s.screenOffMs)}: ${fmt(s.screenOffDrain)} мА·ч${rate(s.offPerHour)}",
+                "Потрачено ${pct(s.screenOnDrain + s.screenOffDrain, s.capacity)}",
+                "С последней зарядки. Ёмкость батареи ${fmt(s.capacity)} мА·ч.\n" +
+                    "Экран включён ${time(s.screenOnMs)}: ${pct(s.screenOnDrain, s.capacity)}${rate(s.onPerHour)}\n" +
+                    "Экран выключен ${time(s.screenOffMs)}: ${pct(s.screenOffDrain, s.capacity)}${rate(s.offPerHour)}",
             )
         }
         val tips = tips(u)
@@ -130,12 +132,12 @@ fun BatteryScreen(pad: PaddingValues, refresh: Int) {
                 }
             }
         }
-        header("Кто тратит", "Оценка Android в мА·ч, вместе с работой на зарядке. «Фон» — всё, что потрачено не на экране.")
+        header("Кто тратит", "Процент от полной батареи, оценка Android вместе с работой на зарядке. «Фон» — всё, что потрачено не на экране.")
         rows(listOf(PowerRow(null, "Экран", s.screen, 0.0)).filter { it.mAh > 0 } + u.apps) { a ->
             Row(
                 a.name,
-                if (a.pkg != null) "фон ${fmt(a.background)}" else null,
-                fmt(a.mAh),
+                if (a.pkg != null) "фон ${pct(a.background, s.capacity)}" else null,
+                pct(a.mAh, s.capacity),
                 a.pkg,
                 a.pkg?.let { p -> { open = p } },
             )
@@ -159,7 +161,7 @@ private fun tips(u: BatteryUi): List<Tip> = buildList {
         add(Tip("Телефон плохо спит", "С выключенным экраном уходит ${fmt(off)}% в час. Смотри список ниже: кто не давал уснуть."))
     }
     u.apps.filter { it.pkg != null && it.background > s.capacity * 0.005 }.take(3).forEach {
-        add(Tip("${it.name}: много фона", "${fmt(it.background)} мА·ч не на экране. Нажми, чтобы ограничить фон.", it.pkg))
+        add(Tip("${it.name}: много фона", "${pct(it.background, s.capacity)} заряда не на экране. Нажми, чтобы ограничить фон.", it.pkg))
     }
     if (u.tweaks["adb_wifi_enabled"] == false) {
         add(Tip("Включена отладка по Wi-Fi", "Если не пользуешься ей сейчас, выключи твиком ниже."))
