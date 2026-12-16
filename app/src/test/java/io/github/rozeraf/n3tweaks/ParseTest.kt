@@ -1,6 +1,8 @@
 package io.github.rozeraf.n3tweaks
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ParseTest {
@@ -77,5 +79,40 @@ Total PSS by OOM adjustment:
             """,
         )
         assertEquals(mapOf("com.discord" to "speed", "com.chess" to "verify"), d)
+    }
+
+    @Test
+    fun games() {
+        val text = """
+[Name:com.chess Modes: {4=[Game Mode:4,Scaling:-1.0,Use Angle:false,Fps:120,Loading Boost Duration:-1]}]
+[Name:com.other Modes: {4=[Game Mode:4,Scaling:-1.0,Use Angle:false,Fps:60,Loading Boost Duration:-1]}]
+        """
+        assertEquals(setOf("com.chess"), parseGames(text, 120))
+    }
+
+    @Test
+    fun durations() {
+        assertEquals(93_784_005L, parseDuration("1d 2h 3m 4s 5ms"))
+        assertEquals(0L, parseDuration(""))
+    }
+
+    @Test
+    fun shortSessionHasNoRate() {
+        val s = parseBattery("  Estimated battery capacity: 5258 mAh\n  Screen on: 9m 59s 0ms (99%)\n  Screen on discharge: 100 mAh")
+        assertNull(s.onPerHour)
+    }
+
+    // what the screens get when a command fails
+    @Test
+    fun emptyOutput() {
+        val b = parseBattery("")
+        assertEquals(0.0, b.capacity, 0.0)
+        assertNull(b.offPerHour)
+        assertTrue(b.uids.isEmpty() && b.locks.isEmpty())
+        val m = parseMemory("")
+        assertEquals(0L, m.totalKb)
+        assertTrue(m.procs.isEmpty())
+        assertTrue(parseDexopt("").isEmpty())
+        assertTrue(parseGames("", 120).isEmpty())
     }
 }

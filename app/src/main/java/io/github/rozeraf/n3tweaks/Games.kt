@@ -43,9 +43,6 @@ class Games(private val ctx: Context) {
     private fun save(games: List<ApplicationInfo>, done: Set<String>) =
         prefs.edit { putStringSet("done", games.filter { it.packageName in done }.map { it.sourceDir }.toSet()) }
 
-    private fun liveIn(text: String) = text.lines().filter { "Fps:$FPS" in it }
-        .mapNotNull { Regex("Name:([\\w.]+)").find(it)?.groupValues?.get(1) }.toSet()
-
     /**
      * Brings the phone to the wanted state. Does not touch Shizuku when there is nothing to do;
      * [verify] first reads the real state, which something else may have changed.
@@ -55,7 +52,7 @@ class Games(private val ctx: Context) {
         val games = apps.map { it.packageName }.toSet()
         if (verify && games.isNotEmpty()) {
             val out = Sh.run(games.joinToString("\n") { "cmd game list-configs $it" })
-            if (out.ok) save(apps, liveIn(out.text))
+            if (out.ok) save(apps, parseGames(out.text, FPS))
         }
         val want = games.filter { isWanted(it) }.toSet()
         val done = apps.filter { isApplied(it) }.map { it.packageName }.toSet()
@@ -68,7 +65,7 @@ class Games(private val ctx: Context) {
                     remove.map { "cmd game reset $it >/dev/null" } +
                     (add + remove).map { "cmd game list-configs $it" }).joinToString("\n"),
             )
-            val live = liveIn(out.text)
+            val live = parseGames(out.text, FPS)
             save(apps, (done - add - remove) + live)
             return (live intersect add) == add && (live intersect remove).isEmpty()
         }

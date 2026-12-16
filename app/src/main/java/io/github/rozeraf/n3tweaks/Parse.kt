@@ -119,6 +119,12 @@ fun parseMemory(text: String): Memory {
     return Memory(mem("MemTotal"), mem("MemAvailable"), ZRAM_LINE.find(pss)?.let { kb(it.groupValues[1]) } ?: 0, procs)
 }
 
+private val GAME = Regex("Name:([\\w.]+)")
+
+/** Packages that `cmd game list-configs` shows with this frame rate. */
+fun parseGames(text: String, fps: Int): Set<String> = text.lines().filter { "Fps:$fps" in it }
+    .mapNotNull { GAME.find(it)?.groupValues?.get(1) }.toSet()
+
 // compiled once: a Regex holds native memory, and the dump has thousands of lines
 private val DEX_PKG = Regex("^ *\\[([\\w.]+)]$")
 private val DEX_STATUS = Regex("\\[status=([\\w-]+)]")
