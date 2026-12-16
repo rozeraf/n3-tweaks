@@ -1,9 +1,11 @@
 # Pushing a tag vX.Y.Z tests, builds and publishes the release.
+# Started by hand it does the same without publishing.
 name: release
 
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -22,6 +24,7 @@ jobs:
           cache: gradle
 
       - name: Check that the tag is SemVer, matches appVersion and has release notes
+        if: github.ref_type == 'tag'
         run: |
           version=${GITHUB_REF_NAME#v}
           [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]
@@ -36,11 +39,20 @@ jobs:
         run: |
           [[ -n $KEYSTORE ]] || { echo "::error::secret KEYSTORE_BASE64 is not set"; exit 1; }
           mkdir -p ~/.android
+          # the runner sets XDG_CONFIG_HOME, and Gradle would look for the key there
+          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
           base64 -d <<< "$KEYSTORE" > ~/.android/debug.keystore
 
       - run: scripts/build.sh
 
+      - name: Check the signature
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --print-certs out/n3-tweaks.apk | tee certs.txt
+          grep -qF 237a3c98eb92cb8ec1efb8b870995eecb04f8b48e8a0227b387f6b95a260c3f6 certs.txt
+
       - name: Publish
+        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
