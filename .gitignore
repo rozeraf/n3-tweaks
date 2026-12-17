@@ -8,4 +8,5 @@ local.properties
 *.jks
 *.keystore
 .scratch/
+TODO.md
 __pycache__/

@@ -15,7 +15,7 @@ All privileged work is shell commands run through Shizuku (`Sh.run`); the app mu
 - Release key: `~/.android/n3-tweaks.jks` + `.pass`, outside the repo. Never print or commit the password.
 - No "free RAM" button: the Memory tab shows states and acts on one app at a time. System apps cannot be stopped from the app.
 - Compile to `speed-profile`, not `speed`: cold launches are faster with it on this phone (measured 2026-12-16), and Android does it itself on the charger.
-- Open work, including what blocks giving the app to other people, is in `TODO.md`.
+- Open work, including what blocks giving the app to other people, is in `TODO.md` (local, not in git).
 - Judge a game's FPS only while the user plays: idle menus render 60.
 - SemVer, the version lives in `gradle.properties` (`appVersion`). Note user-visible changes under `[Unreleased]` in `CHANGELOG.md`.
 - A pushed tag `vX.Y.Z` makes the GitHub release (`.github/workflows/release.yml`); the tag must match `appVersion`. Tag only when the user asks.
