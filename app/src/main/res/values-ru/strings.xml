@@ -155,4 +155,16 @@
     <string name="ch_limited">ограничено в фоне: %1$d</string>
     <string name="ch_games">игр на 120 FPS: %1$d</string>
     <string name="dex_ready">Уже готово: %1$d</string>
+    <string name="about">О приложении</string>
+    <string name="about_version">Версия %1$s</string>
+    <string name="about_dev">Разработчик</string>
+    <string name="about_source">Исходный код</string>
+    <string name="about_issue">Сообщить о проблеме</string>
+    <string name="about_issue_note">Через GitHub Issues</string>
+    <string name="about_changes">Что нового</string>
+    <string name="about_license">Лицензия</string>
+    <string name="about_license_note">MIT: можно свободно использовать, менять и распространять</string>
+    <string name="about_libs">Библиотеки</string>
+    <string name="about_libs_note">Kotlin, AndroidX и Jetpack Compose (Apache 2.0), Shizuku API (MIT)</string>
+    <string name="about_note">Независимое приложение, с компанией Nothing не связано. Ничего не собирает и не имеет доступа в интернет.</string>
 </resources>

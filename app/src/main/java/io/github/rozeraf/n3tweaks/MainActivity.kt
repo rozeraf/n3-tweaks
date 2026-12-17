@@ -1,8 +1,6 @@
 package io.github.rozeraf.n3tweaks
 
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -69,12 +68,14 @@ private enum class Tab(val title: Int, val icon: Int) {
 private fun App(resumes: Int) {
     var tab by rememberSaveable { mutableStateOf(Tab.BATTERY) }
     var refresh by remember { mutableIntStateOf(0) }
+    var about by rememberSaveable { mutableStateOf(false) }
     val state = shizukuState(resumes)
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(tab.title), fontFamily = DotFont) },
                 actions = {
+                    IconButton(onClick = { about = true }) { Icon(Icons.Outlined.Info, stringResource(R.string.about)) }
                     if (state == Sh.State.READY) {
                         IconButton(onClick = { refresh++ }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh)) }
                     }
@@ -106,6 +107,7 @@ private fun App(resumes: Int) {
             }
         }
     }
+    if (about) AboutSheet { about = false }
 }
 
 @Composable
@@ -137,7 +139,6 @@ private fun ShizukuGate(state: Sh.State, resumes: Int, modifier: Modifier) {
     val denied = remember(resumes, state) {
         state == Sh.State.NO_PERMISSION && runCatching { Shizuku.shouldShowRequestPermissionRationale() }.getOrDefault(false)
     }
-    fun link(url: String) = runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
     val (title, text) = when {
         !installed -> R.string.sz_missing to R.string.sz_missing_text
         denied -> R.string.sz_permission to R.string.sz_denied_text
@@ -148,8 +149,8 @@ private fun ShizukuGate(state: Sh.State, resumes: Int, modifier: Modifier) {
         Text(stringResource(title), style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(text))
         if (!installed) {
-            Button(onClick = { link("https://shizuku.rikka.app/download/") }) { Text(stringResource(R.string.sz_site)) }
-            OutlinedButton(onClick = { link("https://github.com/thedjchi/Shizuku/releases") }) { Text(stringResource(R.string.sz_fork)) }
+            Button(onClick = { openLink(ctx, "https://shizuku.rikka.app/download/") }) { Text(stringResource(R.string.sz_site)) }
+            OutlinedButton(onClick = { openLink(ctx, "https://github.com/thedjchi/Shizuku/releases") }) { Text(stringResource(R.string.sz_fork)) }
         } else if (state == Sh.State.NO_PERMISSION && !denied) {
             Button(onClick = { Shizuku.requestPermission(0) }) { Text(stringResource(R.string.sz_allow)) }
         } else {

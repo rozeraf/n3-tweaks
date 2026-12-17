@@ -156,4 +156,16 @@
     <string name="ch_limited">limited in the background: %1$d</string>
     <string name="ch_games">games at 120 FPS: %1$d</string>
     <string name="dex_ready">Already done: %1$d</string>
+    <string name="about">About</string>
+    <string name="about_version">Version %1$s</string>
+    <string name="about_dev">Developer</string>
+    <string name="about_source">Source code</string>
+    <string name="about_issue">Report a problem</string>
+    <string name="about_issue_note">GitHub issues</string>
+    <string name="about_changes">What is new</string>
+    <string name="about_license">License</string>
+    <string name="about_license_note">MIT: free to use, change and share</string>
+    <string name="about_libs">Libraries</string>
+    <string name="about_libs_note">Kotlin, AndroidX and Jetpack Compose (Apache 2.0), Shizuku API (MIT)</string>
+    <string name="about_note">An independent app, not connected with Nothing. It collects nothing and has no internet access.</string>
 </resources>
