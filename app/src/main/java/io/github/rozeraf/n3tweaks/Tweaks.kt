@@ -74,8 +74,9 @@ class Changes(private val ctx: Context) {
     private fun mark(key: String, pkgs: Collection<String>, on: Boolean) =
         prefs.edit { putStringSet(key, if (on) get(key) + pkgs else get(key) - pkgs.toSet()) }
 
-    val disabled get() = get("disabled")
-    val limited get() = get("limited")
+    // uninstalling an app undoes its changes too
+    val disabled get() = get("disabled").filter { appInfo(ctx, it) != null }
+    val limited get() = get("limited").filter { appInfo(ctx, it) != null }
     fun markDisabled(pkgs: Collection<String>, on: Boolean) = mark("disabled", pkgs, on)
     fun markLimited(pkg: String, on: Boolean) = mark("limited", listOf(pkg), on)
 
@@ -90,10 +91,10 @@ class Changes(private val ctx: Context) {
             if (now[t.key] == true) ok = settings.set(t, false).ok && ok else settings.forget(t)
         }
         for (pkg in disabled) {
-            if (appInfo(ctx, pkg) == null || Sh.run(enableCmd(pkg, true)).ok) markDisabled(listOf(pkg), false) else ok = false
+            if (Sh.run(enableCmd(pkg, true)).ok) markDisabled(listOf(pkg), false) else ok = false
         }
         for (pkg in limited) {
-            if (appInfo(ctx, pkg) == null || Sh.run(limitCmd(pkg, false)).ok) markLimited(pkg, false) else ok = false
+            if (Sh.run(limitCmd(pkg, false)).ok) markLimited(pkg, false) else ok = false
         }
         val games = Games(ctx)
         games.clear()

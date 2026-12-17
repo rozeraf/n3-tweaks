@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row as LayoutRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,12 +23,14 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ListItem
-import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -39,7 +43,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -94,13 +97,16 @@ fun AskDialog(ask: Ask, onClose: () -> Unit) = AlertDialog(
 )
 
 @Composable
-fun Page(pad: PaddingValues, content: LazyListScope.() -> Unit) = LazyColumn(
-    contentPadding = PaddingValues(
-        start = 16.dp, end = 16.dp,
-        top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 16.dp,
-    ),
-    content = content,
-)
+fun Page(pad: PaddingValues, loading: Boolean = false, content: LazyListScope.() -> Unit) = Box {
+    LazyColumn(
+        contentPadding = PaddingValues(
+            start = 16.dp, end = 16.dp,
+            top = pad.calculateTopPadding() + 8.dp, bottom = pad.calculateBottomPadding() + 16.dp,
+        ),
+        content = content,
+    )
+    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = pad.calculateTopPadding()))
+}
 
 /** A card whose rows are created only when they scroll into view. */
 fun <T> LazyListScope.rows(list: List<T>, row: @Composable (T) -> Unit) = itemsIndexed(list) { i, it ->
@@ -192,14 +198,25 @@ fun Row(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
-) = ListItem(
-    modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier,
-    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-    leadingContent = icon?.let { { AppIcon(it) } },
-    headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-    supportingContent = note?.let { { Text(it) } },
-    trailingContent = trailing ?: value?.let { { Text(it, style = MaterialTheme.typography.titleMedium) } },
-)
+) = LayoutRow(
+    (if (onClick != null) modifier.clickable(onClick = onClick) else modifier)
+        .fillMaxWidth().heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+    Arrangement.spacedBy(16.dp),
+    Alignment.CenterVertically,
+) {
+    if (icon != null) AppIcon(icon)
+    Column(Modifier.weight(1f)) {
+        Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyLarge)
+        if (note != null) {
+            Text(note, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    if (value != null) Text(value, style = MaterialTheme.typography.titleMedium)
+    trailing?.invoke()
+    if (onClick != null) {
+        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
 
 @Composable
 fun SwitchRow(title: String, note: String?, on: Boolean, enabled: Boolean, icon: String? = null, onChange: (Boolean) -> Unit) = Row(
