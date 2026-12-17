@@ -1,4 +1,4 @@
-# Pushing a tag vX.Y.Z tests, builds and publishes the release.
+# Pushing a tag vX.Y.Z tests, builds, signs and publishes the release.
 # Started by hand it does the same without publishing.
 name: release
 
@@ -7,12 +7,14 @@ on:
     tags: ["v*"]
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
-  release:
+  # runs third-party code (Gradle, plugins), so it gets neither the key nor write access
+  build:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -21,38 +23,65 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-          cache: gradle
 
       - name: Check that the tag is SemVer, matches appVersion and has release notes
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push'
         run: |
           version=${GITHUB_REF_NAME#v}
           [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$ ]]
           grep -qxF "appVersion=$version" gradle.properties
-          awk -v v="## [$version]" 'index($0, v) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > notes.md
-          grep -q '[^[:space:]]' notes.md
-
-      # without the same key Android refuses to install an update over the old version
-      - name: Signing key
-        env:
-          KEYSTORE: ${{ secrets.KEYSTORE_BASE64 }}
-        run: |
-          [[ -n $KEYSTORE ]] || { echo "::error::secret KEYSTORE_BASE64 is not set"; exit 1; }
-          mkdir -p ~/.android
-          # the runner sets XDG_CONFIG_HOME, and Gradle would look for the key there
-          echo "ANDROID_USER_HOME=$HOME/.android" >> "$GITHUB_ENV"
-          base64 -d <<< "$KEYSTORE" > ~/.android/debug.keystore
+          mkdir -p out
+          awk -v v="## [$version]" 'index($0, v) == 1 { on = 1; next } /^## / { on = 0 } on' CHANGELOG.md > out/notes.md
+          grep -q '[^[:space:]]' out/notes.md
 
       - run: scripts/build.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unsigned
+          path: out/
+          if-no-files-found: error
 
-      - name: Check the signature
+  sign:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned
+          path: out
+      # without the same key Android refuses to install an update over the old version
+      - name: Sign and check the signature
+        env:
+          KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
         run: |
+          [[ -n $KEYSTORE && -n $KEYSTORE_PASS ]] || { echo "::error::the signing secrets are not set"; exit 1; }
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          base64 -d <<< "$KEYSTORE" > "$key"
           apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$apksigner" sign --ks "$key" --ks-pass env:KEYSTORE_PASS out/n3-tweaks.apk
           "$apksigner" verify --print-certs out/n3-tweaks.apk | tee certs.txt
-          grep -qF 237a3c98eb92cb8ec1efb8b870995eecb04f8b48e8a0227b387f6b95a260c3f6 certs.txt
+          grep -qF 710e8b0c383813f1f84e768092b88637d36a2299e3b852644763f63a96d6d5d8 certs.txt
+          rm -f out/*.idsig
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed
+          path: out/
+          if-no-files-found: error
 
+  publish:
+    if: github.event_name == 'push'
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: signed
+          path: out
       - name: Publish
-        if: github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -61,4 +90,4 @@ jobs:
           mv n3-tweaks.apk "n3-tweaks-$version.apk"
           sha256sum ./*.apk > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" ./*.apk SHA256SUMS --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "N3 Tweaks $version" --notes-file ../notes.md
+            --title "N3 Tweaks $version" --notes-file notes.md

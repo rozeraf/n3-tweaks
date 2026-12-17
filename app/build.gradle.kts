@@ -22,7 +22,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            // personal build: signed with the local debug key
+            // scripts/build.sh and the release workflow sign again with the release key, which Gradle never sees
             signingConfig = signingConfigs.getByName("debug")
         }
     }
