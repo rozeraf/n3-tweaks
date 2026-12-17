@@ -2,68 +2,70 @@
 
 # N3 Tweaks
 
-Статистика и твики для Nothing Phone (3) **без root**: батарея, память, 120 FPS в играх и лишние
-приложения. Права на изменение настроек даёт [Shizuku](https://shizuku.rikka.app/).
+[Русский](README.ru.md)
 
-## Что умеет
+Statistics and tweaks for Nothing Phone (3) **without root**: battery, memory, 120 FPS in games and
+preinstalled apps. [Shizuku](https://shizuku.rikka.app/) gives it the rights to change settings.
 
-| Вкладка | Что делает |
+An independent app, not connected with Nothing. It collects nothing and has no internet access.
+
+## What it does
+
+| Tab | What it does |
 |---|---|
-| **Батарея** | Расход с последней зарядки с включённым и выключенным экраном, кто тратит и кто не даёт уснуть, советы. Твики: экран 60 Гц, без Always-on Display, без отладки по Wi-Fi. |
-| **Память** | Сколько занимает каждое приложение: открытые, в фоне, в кеше, система. Любое пользовательское можно остановить или ограничить в фоне. |
-| **Игры** | Снимает лимит прошивки в 60 FPS: для всех игр сразу или по одной. Новые игры подхватываются сами. |
-| **Система** | Возвращает всё, что изменило приложение, одной кнопкой. Отключает лишние предустановленные приложения (без удаления) и компилирует остальные по профилю использования, не дожидаясь, пока это сделает Android. |
+| **Battery** | Use since the last charge with the screen on and off, what uses the battery, what keeps the phone awake, and tips. Tweaks: 60 Hz screen, turn off Always-on Display, turn off wireless debugging. |
+| **Memory** | How much each app takes: in use, in the background, cached, system. Apps you installed can be stopped or limited in the background. |
+| **Games** | Lifts the firmware's 60 FPS limit, for all games or one by one. New games are picked up automatically. |
+| **System** | Turns off preinstalled apps you do not need (nothing is deleted), prepares apps to start faster without waiting for Android to do it, and undoes everything the app changed with one button. |
 
-Интерфейс на русском и английском, цвета и светлая или тёмная тема берутся у системы.
+The interface is in English and Russian. Colours and the light or dark theme follow the system.
 
-Кнопки «очистить память» нет намеренно: приложения в кеше система выгружает сама, когда память нужна.
+There is no "clean memory" button on purpose: Android unloads cached apps by itself when it needs the memory.
 
-## Установка
+## Installation
 
-1. Установить и запустить Shizuku (приложение подскажет, если его нет).
-2. Установить APK из [релизов](../../releases).
-3. Открыть N3 Tweaks и разрешить доступ к Shizuku.
+1. Install and start Shizuku (the app will help if you do not have it).
+2. Install the APK from [releases](../../releases/latest).
+3. Open N3 Tweaks and allow access to Shizuku.
 
-Нужен Android 13+. Проверено только на Nothing Phone (3) (A024, Android 17). На других моделях приложение
-предупредит об этом и скроет твик 60 Гц и список лишних приложений: они рассчитаны на прошивку Phone (3).
+Needs Android 13+. Tested only on Nothing Phone (3) (A024, Android 17). On other models the app warns you and
+hides the 60 Hz tweak and the list of preinstalled apps, because they are made for the Phone (3) firmware.
 
-120 FPS по умолчанию выключено, включить можно на вкладке «Игры».
+120 FPS is off by default. Turn it on in the Games tab.
 
-## Как это работает
+**Before you uninstall** N3 Tweaks, tap System → Undo: the system settings will not go back by themselves.
 
-- **120 FPS** — `cmd game set --fps 120 <пакет>`, возврат — `cmd game reset <пакет>`. Если игра сама
-  держит 60 FPS, твик этого не изменит.
-- **Новые игры** ищет периодическая задача Android раз в 15 минут. Постоянного процесса нет.
-  Shizuku при этом должен быть запущен.
-- **Твики батареи** запоминают прежнее значение и возвращают его при выключении.
-- **Статистика** берётся из `dumpsys batterystats` и `dumpsys meminfo`. Расход по приложениям — оценка
-  самого Android.
+## How it works
 
-Перед удалением N3 Tweaks нажмите «Система» → «Вернуть»: сами системные настройки не откатятся.
+- **120 FPS** is `cmd game set --fps 120 <package>`, undone with `cmd game reset <package>`. If a game limits
+  itself to 60 FPS, this does not change it.
+- **New games** are found by a periodic Android job every 15 minutes. Nothing runs all the time.
+  Shizuku has to be running.
+- **Battery tweaks** remember the previous value and bring it back when you turn them off.
+- **Statistics** come from `dumpsys batterystats` and `dumpsys meminfo`. The use per app is Android's own estimate.
 
-## Сборка
+## Building
 
-Нужны JDK 17+ и Android SDK (platform 35, build-tools 35).
+You need JDK 17+ and the Android SDK (platform 35, build-tools 35).
 
 ```sh
-scripts/build.sh   # тесты и сборка → out/n3-tweaks.apk
+scripts/build.sh   # tests and build → out/n3-tweaks.apk
 ```
 
-Своя сборка подписывается вашим debug-ключом, поэтому поверх версии из релизов не встанет: сначала
-нужно удалить ту.
+Your own build is signed with your debug key, so it cannot be installed over a released version: uninstall that one first.
 
-## Разработка
+## Development
 
-- Коммиты — [Conventional Commits](https://www.conventionalcommits.org/ru/), проверка:
+- Commits follow [Conventional Commits](https://www.conventionalcommits.org/); to check them:
   `git config core.hooksPath .githooks`
-- Версии — [SemVer](https://semver.org/lang/ru/), `appVersion` в `gradle.properties`; `versionCode`
-  считается из неё (`1.2.3` → `10203`).
-- Тесты и сборка идут в GitHub Actions на каждый пуш в `dev` и `main`.
+- Versions follow [SemVer](https://semver.org/), `appVersion` in `gradle.properties`; `versionCode` is derived
+  from it (`1.2.3` → `10203`).
+- GitHub Actions runs the tests and the build on every push to `dev` and `main`.
 
-Выпуск версии: поменять `appVersion`, переименовать `[Unreleased]` в `CHANGELOG.md` в
-`[X.Y.Z] - дата`, закоммитить и отправить тег `vX.Y.Z`. Actions проверит, что тег совпадает с
-`appVersion`, соберёт и подпишет APK и опубликует релиз с текстом из CHANGELOG.
+To release: change `appVersion`, add a `[X.Y.Z] - date` section to `CHANGELOG.md`, commit and push the tag
+`vX.Y.Z`. Actions checks that the tag matches `appVersion`, builds and signs the APK and publishes the release with
+the text from the changelog.
 
-## Лицензия
+## License
 
 [MIT](LICENSE)
