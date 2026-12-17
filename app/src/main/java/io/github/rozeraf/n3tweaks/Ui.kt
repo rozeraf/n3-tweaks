@@ -2,6 +2,8 @@ package io.github.rozeraf.n3tweaks
 
 import android.content.Context
 import android.widget.Toast
+import androidx.annotation.StringRes
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,36 +13,52 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
+
+private val RADIUS = 24.dp
 
 @Composable
 fun Busy(pad: PaddingValues) = Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.Center) {
@@ -50,15 +68,30 @@ fun Busy(pad: PaddingValues) = Box(Modifier.fillMaxSize().padding(pad), contentA
 @Composable
 fun Failed(pad: PaddingValues, out: Sh.Out) = Page(pad) {
     item {
-        BigCard(
-            "Не удалось прочитать данные",
-            "Проверь, что Shizuku работает, и нажми «Обновить» вверху.\n${out.text.trim().take(200)}".trim(),
+        Notice(
+            stringResource(R.string.read_failed),
+            "${stringResource(R.string.read_failed_text)}\n${out.text.trim().take(200)}".trim(),
+            error = true,
         )
     }
 }
 
+fun toast(ctx: Context, text: String) = Toast.makeText(ctx, text, Toast.LENGTH_LONG).show()
+
 fun toastFailed(ctx: Context, what: String, out: Sh.Out) =
-    Toast.makeText(ctx, "$what: не получилось. ${out.text.trim().take(100)}".trim(), Toast.LENGTH_LONG).show()
+    toast(ctx, ctx.getString(R.string.action_failed, what, out.text.trim().take(100)).trim())
+
+/** A question to ask before [action]. */
+class Ask(val title: String, val text: String, @StringRes val button: Int, val action: () -> Unit)
+
+@Composable
+fun AskDialog(ask: Ask, onClose: () -> Unit) = AlertDialog(
+    onDismissRequest = onClose,
+    title = { Text(ask.title) },
+    text = { Text(ask.text) },
+    confirmButton = { TextButton(onClick = { onClose(); ask.action() }) { Text(stringResource(ask.button)) } },
+    dismissButton = { TextButton(onClick = onClose) { Text(stringResource(R.string.cancel)) } },
+)
 
 @Composable
 fun Page(pad: PaddingValues, content: LazyListScope.() -> Unit) = LazyColumn(
@@ -71,9 +104,9 @@ fun Page(pad: PaddingValues, content: LazyListScope.() -> Unit) = LazyColumn(
 
 /** A card whose rows are created only when they scroll into view. */
 fun <T> LazyListScope.rows(list: List<T>, row: @Composable (T) -> Unit) = itemsIndexed(list) { i, it ->
-    val top = if (i == 0) 12.dp else 0.dp
+    val top = if (i == 0) RADIUS else 0.dp
     val last = i == list.lastIndex
-    val bottom = if (last) 12.dp else 0.dp
+    val bottom = if (last) RADIUS else 0.dp
     Surface(
         Modifier.padding(bottom = if (last) 8.dp else 0.dp),
         RoundedCornerShape(top, top, bottom, bottom),
@@ -82,7 +115,7 @@ fun <T> LazyListScope.rows(list: List<T>, row: @Composable (T) -> Unit) = itemsI
 }
 
 fun LazyListScope.header(text: String, note: String? = null) = item {
-    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+    Column(Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)) {
         Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
         if (note != null) {
             Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -92,20 +125,61 @@ fun LazyListScope.header(text: String, note: String? = null) = item {
 
 @Composable
 fun Group(content: @Composable ColumnScope.() -> Unit) = Card(
-    Modifier.padding(bottom = 8.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    RoundedCornerShape(RADIUS),
+    CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     content = content,
 )
 
 @Composable
-fun BigCard(title: String, text: String, share: Float? = null) = Card(
-    Modifier.padding(bottom = 8.dp),
-    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+fun Notice(title: String, text: String, error: Boolean = false) = Card(
+    Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    RoundedCornerShape(RADIUS),
+    CardDefaults.cardColors(
+        containerColor = if (error) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
+    ),
 ) {
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineSmall)
-        if (share != null) LinearProgressIndicator({ share }, Modifier.fillMaxWidth())
+    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
         Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+/** The main number of a screen. */
+@Composable
+fun Hero(label: String, value: String, share: Float, text: String) = Group {
+    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Column {
+            Text(label, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            // only the digits: the dot font's percent sign reads as "96"
+            val digits = value.takeWhile { it.isDigit() || it in ".," }
+            Text(
+                buildAnnotatedString {
+                    withStyle(SpanStyle(fontFamily = DotFont)) { append(digits) }
+                    withStyle(MaterialTheme.typography.headlineMedium.toSpanStyle()) { append(" " + value.removePrefix(digits).trim()) }
+                },
+                style = MaterialTheme.typography.displayLarge,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        DotBar(share)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun DotBar(share: Float) {
+    val on = MaterialTheme.colorScheme.primary
+    val off = MaterialTheme.colorScheme.outlineVariant
+    Canvas(
+        Modifier.fillMaxWidth().height(6.dp).semantics { progressBarRangeInfo = ProgressBarRangeInfo(share.coerceIn(0f, 1f), 0f..1f) },
+    ) {
+        val r = size.height / 2
+        val count = (size.width / 10.dp.toPx()).toInt()
+        val pitch = (size.width - 2 * r) / (count - 1)
+        // something used is never shown as nothing
+        val lit = (count * share).roundToInt().coerceIn(if (share > 0) 1 else 0, count)
+        repeat(count) { drawCircle(if (it < lit) on else off, r, Offset(r + it * pitch, r)) }
     }
 }
 
@@ -115,10 +189,11 @@ fun Row(
     note: String?,
     value: String? = null,
     icon: String? = null,
+    modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) = ListItem(
-    modifier = if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier,
+    modifier = if (onClick != null) modifier.clickable(onClick = onClick) else modifier,
     colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     leadingContent = icon?.let { { AppIcon(it) } },
     headlineContent = { Text(title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
@@ -127,8 +202,15 @@ fun Row(
 )
 
 @Composable
-fun SwitchRow(title: String, note: String?, on: Boolean, enabled: Boolean, icon: String? = null, onChange: (Boolean) -> Unit) =
-    Row(title, note, icon = icon, trailing = { Switch(on, onChange, enabled = enabled) })
+fun SwitchRow(title: String, note: String?, on: Boolean, enabled: Boolean, icon: String? = null, onChange: (Boolean) -> Unit) = Row(
+    title, note,
+    icon = icon,
+    modifier = Modifier.toggleable(on, enabled, Role.Switch, onChange),
+    trailing = {
+        // the default disabled track cannot be seen on the black theme
+        Switch(on, null, enabled = enabled, colors = SwitchDefaults.colors(disabledCheckedTrackColor = MaterialTheme.colorScheme.outline))
+    },
+)
 
 @Composable
 private fun AppIcon(pkg: String) {

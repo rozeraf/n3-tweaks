@@ -15,6 +15,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 private const val FPS = 120
 private const val JOB_ID = 1
@@ -24,15 +25,34 @@ class Games(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("games", Context.MODE_PRIVATE)
 
     var all: Boolean
-        get() = prefs.getBoolean("all", true)
+        get() = prefs.getBoolean("all", false)
         set(v) = prefs.edit { putBoolean("all", v) }
+
+    init {
+        // up to 0.1.0 "all" was on by default and stored only when changed
+        if (!started && prefs.contains("done")) all = true
+    }
+
+    // false until the first look at the phone: games that already run at 120 are kept, not reset
+    private val started get() = prefs.contains("all") || prefs.contains("on")
 
     private fun stored(key: String): Set<String> = prefs.getStringSet(key, null)?.toSet() ?: emptySet()
 
-    fun isWanted(pkg: String) = all && pkg !in stored("off")
+    fun isWanted(pkg: String) = if (all) pkg !in stored("off") else pkg in stored("on")
 
-    fun setWanted(pkg: String, on: Boolean) =
-        prefs.edit { putStringSet("off", if (on) stored("off") - pkg else stored("off") + pkg) }
+    fun setWanted(pkg: String, on: Boolean) {
+        val key = if (all) "off" else "on"
+        prefs.edit { putStringSet(key, if (on != all) stored(key) + pkg else stored(key) - pkg) }
+    }
+
+    /** Back to the firmware's limit everywhere; takes effect with the next [sync]. */
+    fun clear() = prefs.edit {
+        putBoolean("all", false)
+        putStringSet("on", emptySet())
+        putStringSet("off", emptySet())
+    }
+
+    val appliedCount get() = stored("done").size
 
     // keyed by the install path: after a reinstall the mode is gone, and so is the old path
     fun isApplied(app: ApplicationInfo) = app.sourceDir in stored("done")
@@ -48,12 +68,15 @@ class Games(private val ctx: Context) {
      * [verify] first reads the real state, which something else may have changed.
      */
     suspend fun sync(verify: Boolean = false): Boolean = lock.withLock {
-        val apps = installed()
+        val apps = withContext(Dispatchers.IO) { installed() }
         val games = apps.map { it.packageName }.toSet()
-        if (verify && games.isNotEmpty()) {
+        if ((verify || !started) && games.isNotEmpty()) {
+            if (!Sh.awaitReady()) return false
             val out = Sh.run(games.joinToString("\n") { "cmd game list-configs $it" })
             if (!out.ok) return false
-            save(apps, parseGames(out.text, FPS))
+            val live = parseGames(out.text, FPS)
+            save(apps, live)
+            if (!started) prefs.edit { putStringSet("on", live intersect games) }
         }
         val want = games.filter { isWanted(it) }.toSet()
         val done = apps.filter { isApplied(it) }.map { it.packageName }.toSet()
@@ -77,7 +100,8 @@ class Games(private val ctx: Context) {
     /** A periodic job instead of a resident service: no memory is used between the checks. */
     fun schedule() {
         val js = ctx.getSystemService(JobScheduler::class.java)
-        if (!all) return js.cancel(JOB_ID)
+        // single games need the job too: a reinstalled game loses its mode
+        if (!all && stored("on").isEmpty()) return js.cancel(JOB_ID)
         if (js.getPendingJob(JOB_ID) != null) return
         js.schedule(
             JobInfo.Builder(JOB_ID, ComponentName(ctx, GamesJob::class.java))

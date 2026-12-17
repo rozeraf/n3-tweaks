@@ -1,37 +1,37 @@
 package io.github.rozeraf.n3tweaks
 
 import android.content.Context
+import android.os.Build
+import androidx.annotation.StringRes
 import androidx.core.content.edit
+
+/** The refresh rate tweak and the junk list were only checked on this phone's firmware. */
+val IS_PHONE3 = Build.DEVICE.equals("Metroid", ignoreCase = true)
 
 /** One system setting with a battery-saving value; the previous value is kept for the way back. */
 data class SettingTweak(
-    val title: String,
-    val desc: String,
+    @StringRes val title: Int,
+    @StringRes val desc: Int,
     val table: String,
     val key: String,
     val saving: String,
 )
 
-val BATTERY_TWEAKS = listOf(
+const val ADB_WIFI = "adb_wifi_enabled"
+
+val BATTERY_TWEAKS = listOfNotNull(
     SettingTweak(
-        "Экран 60 Гц",
-        "Самая заметная экономия из этих трёх, но плавность пропадёт везде, и в играх тоже.",
+        R.string.tweak_60hz, R.string.tweak_60hz_desc,
         // the firmware ignores peak_refresh_rate and follows its own mode: 0 auto, 1 high, 2 standard
         "global", "display_refresh_rate_mode", "2",
-    ),
-    SettingTweak(
-        "Без Always-on Display",
-        "Часы и уведомления на выключенном экране показываться не будут.",
-        "secure", "doze_always_on", "0",
-    ),
-    SettingTweak(
-        "Без отладки по Wi-Fi",
-        "Пока она включена, Wi-Fi разбирает лишний трафик и при выключенном экране. Отладка по USB останется.",
-        "global", "adb_wifi_enabled", "0",
-    ),
+    ).takeIf { IS_PHONE3 },
+    SettingTweak(R.string.tweak_aod, R.string.tweak_aod_desc, "secure", "doze_always_on", "0"),
+    SettingTweak(R.string.tweak_adb_wifi, R.string.tweak_adb_wifi_desc, "global", ADB_WIFI, "0"),
 )
 
-class Settings(ctx: Context) {
+private val VALUE = Regex("null|-?\\d+(\\.\\d+)?")
+
+class Settings(private val ctx: Context) {
     private val prefs = ctx.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     /** Empty when the settings could not be read. */
@@ -45,41 +45,80 @@ class Settings(ctx: Context) {
     /** False when the saving value was there before the app: there is nothing to go back to. */
     fun canUndo(t: SettingTweak) = prefs.contains(t.key)
 
+    fun forget(t: SettingTweak) = prefs.edit { remove(t.key) }
+
     suspend fun set(t: SettingTweak, on: Boolean): Sh.Out {
         if (on) {
-            val old = Sh.run("settings get ${t.table} ${t.key}")
-            if (!old.ok) return old
-            if (!same(old.text, t.saving)) prefs.edit { putString(t.key, old.text.trim()) }
+            val out = Sh.run("settings get ${t.table} ${t.key}")
+            val old = out.text.trim()
+            // the value goes back into a shell command later
+            if (!out.ok || !VALUE.matches(old)) return Sh.Out(-1, old)
+            if (!same(old, t.saving)) prefs.edit { putString(t.key, old) }
             return Sh.run("settings put ${t.table} ${t.key} ${t.saving}")
         }
-        val old = prefs.getString(t.key, null) ?: return Sh.Out(-1, "прежнее значение неизвестно")
+        val old = prefs.getString(t.key, null)?.takeIf(VALUE::matches)
+            ?: return Sh.Out(-1, ctx.getString(R.string.old_value_unknown))
         val out = Sh.run(if (old == "null") "settings delete ${t.table} ${t.key}" else "settings put ${t.table} ${t.key} $old")
-        if (out.ok) prefs.edit { remove(t.key) }
+        if (out.ok) forget(t)
         return out
     }
 
     private fun same(a: String?, b: String) = a != null && a.trim().toDoubleOrNull() == b.toDoubleOrNull()
 }
 
-data class Junk(val title: String, val desc: String, val pkgs: List<String>)
+/** Other apps the user changed from here, kept so that everything can be put back at once. */
+class Changes(private val ctx: Context) {
+    private val prefs = ctx.getSharedPreferences("changes", Context.MODE_PRIVATE)
 
-val JUNK = listOf(
-    Junk("YouTube", "Штатный. ReVanced работает отдельно от него.", listOf("com.google.android.youtube")),
-    Junk("Google TV", "Магазин фильмов.", listOf("com.google.android.videos")),
-    Junk("Google Meet", "Видеозвонки.", listOf("com.google.android.apps.tachyon")),
-    Junk("Android Auto", "Нужен только для машины.", listOf("com.google.android.projection.gearhead")),
+    private fun get(key: String) = prefs.getStringSet(key, null)?.toSet() ?: emptySet()
+    private fun mark(key: String, pkgs: Collection<String>, on: Boolean) =
+        prefs.edit { putStringSet(key, if (on) get(key) + pkgs else get(key) - pkgs.toSet()) }
+
+    val disabled get() = get("disabled")
+    val limited get() = get("limited")
+    fun markDisabled(pkgs: Collection<String>, on: Boolean) = mark("disabled", pkgs, on)
+    fun markLimited(pkg: String, on: Boolean) = mark("limited", listOf(pkg), on)
+
+    /** Undoes everything the app did. False when something did not work; what is left can be tried again. */
+    suspend fun restoreAll(): Boolean {
+        var ok = true
+        val settings = Settings(ctx)
+        val now = settings.read()
+        if (now.isEmpty()) return false
+        for (t in BATTERY_TWEAKS.filter(settings::canUndo)) {
+            // switched back by hand since then: leave the user's choice alone
+            if (now[t.key] == true) ok = settings.set(t, false).ok && ok else settings.forget(t)
+        }
+        for (pkg in disabled) {
+            if (appInfo(ctx, pkg) == null || Sh.run(enableCmd(pkg, true)).ok) markDisabled(listOf(pkg), false) else ok = false
+        }
+        for (pkg in limited) {
+            if (appInfo(ctx, pkg) == null || Sh.run(limitCmd(pkg, false)).ok) markLimited(pkg, false) else ok = false
+        }
+        val games = Games(ctx)
+        games.clear()
+        games.schedule()
+        return games.sync() && ok
+    }
+}
+
+fun enableCmd(pkg: String, on: Boolean) = "pm ${if (on) "enable" else "disable-user"} --user 0 $pkg"
+fun limitCmd(pkg: String, on: Boolean) = "cmd appops set $pkg RUN_ANY_IN_BACKGROUND ${if (on) "ignore" else "default"}"
+
+data class Junk(@StringRes val title: Int, @StringRes val desc: Int, val pkgs: List<String>)
+
+val JUNK = if (!IS_PHONE3) emptyList() else listOf(
+    Junk(R.string.junk_youtube, R.string.junk_youtube_desc, listOf("com.google.android.youtube")),
+    Junk(R.string.junk_tv, R.string.junk_tv_desc, listOf("com.google.android.videos")),
+    Junk(R.string.junk_meet, R.string.junk_meet_desc, listOf("com.google.android.apps.tachyon")),
+    Junk(R.string.junk_auto, R.string.junk_auto_desc, listOf("com.google.android.projection.gearhead")),
     Junk(
-        "Рекламные сервисы Google",
-        "AdServices, OnDevicePersonalization, FederatedCompute.",
+        R.string.junk_ads, R.string.junk_ads_desc,
         listOf(
             "com.google.android.adservices.api",
             "com.google.android.ondevicepersonalization.services",
             "com.google.android.federatedcompute",
         ),
     ),
-    Junk(
-        "Игрушки Glyph",
-        "Magic 8 Ball и Matrix Leveler на задней матрице.",
-        listOf("com.frank.magic8ball", "com.lisra.matrixleveler"),
-    ),
+    Junk(R.string.junk_glyph, R.string.junk_glyph_desc, listOf("com.frank.magic8ball", "com.lisra.matrixleveler")),
 )

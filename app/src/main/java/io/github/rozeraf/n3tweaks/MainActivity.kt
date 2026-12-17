@@ -1,11 +1,12 @@
 package io.github.rozeraf.n3tweaks
 
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,11 +20,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -35,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import rikka.shizuku.Shizuku
 
@@ -43,48 +45,58 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         Games(this).schedule()
-        setContent {
-            val ctx = LocalContext.current
-            MaterialTheme(if (isSystemInDarkTheme()) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)) { App() }
-        }
+        setContent { AppTheme { App(resumes) } }
+    }
+
+    private var resumes by mutableIntStateOf(0)
+
+    // the user may come back from installing Shizuku or from its settings
+    override fun onResume() {
+        super.onResume()
+        resumes++
     }
 }
 
-private enum class Tab(val title: String, val icon: Int) {
-    BATTERY("Батарея", R.drawable.ic_battery),
-    MEMORY("Память", R.drawable.ic_memory),
-    GAMES("Игры", R.drawable.ic_games),
-    SYSTEM("Система", R.drawable.ic_system),
+private enum class Tab(val title: Int, val icon: Int) {
+    BATTERY(R.string.tab_battery, R.drawable.ic_battery),
+    MEMORY(R.string.tab_memory, R.drawable.ic_memory),
+    GAMES(R.string.tab_games, R.drawable.ic_games),
+    SYSTEM(R.string.tab_system, R.drawable.ic_system),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun App() {
+private fun App(resumes: Int) {
     var tab by rememberSaveable { mutableStateOf(Tab.BATTERY) }
     var refresh by remember { mutableIntStateOf(0) }
-    val state = shizukuState()
+    val state = shizukuState(resumes)
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(tab.title) },
-                actions = { IconButton(onClick = { refresh++ }) { Icon(Icons.Outlined.Refresh, "Обновить") } },
+                title = { Text(stringResource(tab.title), fontFamily = DotFont) },
+                actions = {
+                    if (state == Sh.State.READY) {
+                        IconButton(onClick = { refresh++ }) { Icon(Icons.Outlined.Refresh, stringResource(R.string.refresh)) }
+                    }
+                },
+                colors = TopAppBarDefaults.topAppBarColors(scrolledContainerColor = MaterialTheme.colorScheme.surface),
             )
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                 Tab.entries.forEach {
                     NavigationBarItem(
                         selected = it == tab,
                         onClick = { tab = it },
                         icon = { Icon(painterResource(it.icon), null) },
-                        label = { Text(it.title) },
+                        label = { Text(stringResource(it.title)) },
                     )
                 }
             }
         },
     ) { pad ->
         if (state != Sh.State.READY) {
-            ShizukuGate(state, Modifier.padding(pad))
+            ShizukuGate(state, resumes, Modifier.padding(pad))
         } else {
             when (tab) {
                 Tab.BATTERY -> BatteryScreen(pad, refresh)
@@ -97,9 +109,9 @@ private fun App() {
 }
 
 @Composable
-private fun shizukuState(): Sh.State {
-    var state by remember { mutableStateOf(Sh.state()) }
-    DisposableEffect(Unit) {
+private fun shizukuState(resumes: Int): Sh.State {
+    var state by remember(resumes) { mutableStateOf(Sh.state()) }
+    DisposableEffect(resumes) {
         val received = Shizuku.OnBinderReceivedListener { state = Sh.state() }
         val dead = Shizuku.OnBinderDeadListener { state = Sh.State.NO_SERVICE }
         val permission = Shizuku.OnRequestPermissionResultListener { _, r ->
@@ -118,15 +130,32 @@ private fun shizukuState(): Sh.State {
 }
 
 @Composable
-private fun ShizukuGate(state: Sh.State, modifier: Modifier) {
+private fun ShizukuGate(state: Sh.State, resumes: Int, modifier: Modifier) {
+    val ctx = LocalContext.current
+    val installed = remember(resumes) { appInfo(ctx, SHIZUKU) != null }
+    // true after "deny and don't ask again": a new request would do nothing
+    val denied = remember(resumes, state) {
+        state == Sh.State.NO_PERMISSION && runCatching { Shizuku.shouldShowRequestPermissionRationale() }.getOrDefault(false)
+    }
+    fun link(url: String) = runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+    val (title, text) = when {
+        !installed -> R.string.sz_missing to R.string.sz_missing_text
+        denied -> R.string.sz_permission to R.string.sz_denied_text
+        state == Sh.State.NO_PERMISSION -> R.string.sz_permission to R.string.sz_permission_text
+        else -> R.string.sz_stopped to R.string.sz_stopped_text
+    }
     Column(modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        if (state == Sh.State.NO_SERVICE) {
-            Text("Shizuku не запущен", style = MaterialTheme.typography.headlineSmall)
-            Text("Запусти его в приложении Shizuku, этот экран обновится сам.")
+        Text(stringResource(title), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(text))
+        if (!installed) {
+            Button(onClick = { link("https://shizuku.rikka.app/download/") }) { Text(stringResource(R.string.sz_site)) }
+            OutlinedButton(onClick = { link("https://github.com/thedjchi/Shizuku/releases") }) { Text(stringResource(R.string.sz_fork)) }
+        } else if (state == Sh.State.NO_PERMISSION && !denied) {
+            Button(onClick = { Shizuku.requestPermission(0) }) { Text(stringResource(R.string.sz_allow)) }
         } else {
-            Text("Нужно разрешение Shizuku", style = MaterialTheme.typography.headlineSmall)
-            Text("Через него приложение читает статистику и меняет настройки без root.")
-            Button(onClick = { Shizuku.requestPermission(0) }) { Text("Разрешить") }
+            Button(onClick = { ctx.packageManager.getLaunchIntentForPackage(SHIZUKU)?.let(ctx::startActivity) }) {
+                Text(stringResource(R.string.sz_open))
+            }
         }
     }
 }

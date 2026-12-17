@@ -75,12 +75,7 @@ fun parseBattery(text: String): BatteryStats {
     )
 }
 
-enum class ProcState(val title: String) {
-    VISIBLE("Открыто и нужно сейчас"),
-    BACKGROUND("Работает в фоне"),
-    CACHED("В кеше"),
-    SYSTEM("Система"),
-}
+enum class ProcState { VISIBLE, BACKGROUND, CACHED, SYSTEM }
 
 data class Proc(val name: String, val pid: Int, val kb: Long, val state: ProcState)
 
